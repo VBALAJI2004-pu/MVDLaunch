@@ -3,15 +3,11 @@ import { useEffect, useState } from 'react'
 import {
   fadeEventBgm,
   playLogoRevealAudio,
-  playRiderGatheringSoundscape,
-  fadeRiderGathering,
-  audioManager,
+  startGrandCelebration,
+  stopGrandCelebration,
 } from '../utils/audioManager'
 
 const CAPTION_DELAY_MS = 1400
-const CAPTION_ANIM_MS = 900
-const GATHERING_START_MS = CAPTION_DELAY_MS + CAPTION_ANIM_MS + 600
-const GATHERING_DURATION_MS = 11000
 
 export default function MvdLogoReveal() {
   const [showCaption, setShowCaption] = useState(false)
@@ -22,21 +18,15 @@ export default function MvdLogoReveal() {
     playLogoRevealAudio()
 
     const logoTimer = setTimeout(() => setLogoReady(true), 150)
-    const captionTimer = setTimeout(() => setShowCaption(true), CAPTION_DELAY_MS)
-    const gatheringTimer = setTimeout(() => {
-      playRiderGatheringSoundscape()
-    }, GATHERING_START_MS)
-    const gatheringFadeTimer = setTimeout(() => {
-      fadeRiderGathering(4500)
-    }, GATHERING_START_MS + GATHERING_DURATION_MS)
+    const captionTimer = setTimeout(() => {
+      setShowCaption(true)
+      startGrandCelebration()
+    }, CAPTION_DELAY_MS)
 
     return () => {
       clearTimeout(logoTimer)
       clearTimeout(captionTimer)
-      clearTimeout(gatheringTimer)
-      clearTimeout(gatheringFadeTimer)
-      audioManager.fadeOut('crowd', 800)
-      fadeRiderGathering(600)
+      stopGrandCelebration()
     }
   }, [])
 

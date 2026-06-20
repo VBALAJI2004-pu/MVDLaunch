@@ -14,6 +14,16 @@ const VOLUMES = {
   'rider-gathering': 0.42,
 }
 
+// Grand celebration phase timings (ms from caption appear)
+const CELEBRATION = {
+  CROWD_SWELL: 1500,
+  RIDERS_START: 3500,
+  PEAK: 7500,
+  CROWD_FADE: 13000,
+  RIDERS_FADE: 14000,
+  FADE_DURATION: 5500,
+}
+
 const SYNTH_MAP = {
   boom: synthBoom,
   tick: synthTick,
@@ -25,7 +35,6 @@ const SYNTH_MAP = {
   crowd: synthCrowd,
   bgm: synthBgm,
   tension: synthTension,
-  'rider-gathering': synthRiderGathering,
 }
 
 class AudioManager {
@@ -688,22 +697,367 @@ function playDoorFullyOpenImpact(ctx, masterGain) {
   playGoldenReveal(ctx, masterGain)
 }
 
-/* ─── Logo Reveal ─── */
+/* ─── Logo Reveal (Phase 1 only — no crowd) ─── */
 
 function playLogoRevealSequenceFixed(manager) {
   if (!manager.ctx || !manager.masterGain) return
   const ctx = manager.ctx
   const masterGain = manager.masterGain
 
-  synthBoom(ctx, masterGain, 0.9)
+  synthBoom(ctx, masterGain, 0.92)
   manager.schedule(() => {
     if (manager.ctx) synthOrchestralHit(manager.ctx, manager.masterGain, 1)
-  }, 120)
-
-  manager.play('crowd', { loop: true, forceSynth: true, volume: 0.48, fadeIn: 1400 })
+  }, 100)
 }
 
-/* ─── Rider Gathering Soundscape ─── */
+/* ─── Grand Celebration Ending ─── */
+
+function rampGain(gainNode, ctx, from, to, startTime, durationSec) {
+  gainNode.gain.cancelScheduledValues(startTime)
+  gainNode.gain.setValueAtTime(from, startTime)
+  gainNode.gain.linearRampToValueAtTime(to, startTime + durationSec)
+}
+
+function playApplauseBurst(ctx, destination, intensity = 1, pan = 0) {
+  const t = ctx.currentTime
+  const burstGain = ctx.createGain()
+  burstGain.gain.setValueAtTime(0.001, t)
+  burstGain.gain.linearRampToValueAtTime(0.35 * intensity, t + 0.08)
+  burstGain.gain.exponentialRampToValueAtTime(0.001, t + 1.2)
+
+  const panner = ctx.createStereoPanner()
+  panner.pan.value = pan
+  burstGain.connect(panner)
+  panner.connect(destination)
+
+  const bufferSize = Math.floor(ctx.sampleRate * 1.1)
+  const buffer = ctx.createBuffer(2, bufferSize, ctx.sampleRate)
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buffer.getChannelData(ch)
+    for (let i = 0; i < bufferSize; i++) {
+      const env = 1 - i / bufferSize
+      data[i] = (Math.random() * 2 - 1) * env * (0.7 + Math.random() * 0.3)
+    }
+  }
+
+  const noise = ctx.createBufferSource()
+  noise.buffer = buffer
+  const filter = ctx.createBiquadFilter()
+  filter.type = 'bandpass'
+  filter.frequency.setValueAtTime(900, t)
+  filter.frequency.linearRampToValueAtTime(2400, t + 0.3)
+  filter.Q.value = 0.5
+  noise.connect(filter)
+  filter.connect(burstGain)
+  noise.start(t)
+}
+
+function startCelebrationCrowd(ctx, masterGain, manager) {
+  if (manager.synthNodes.has('celebration-crowd')) return null
+
+  const t = ctx.currentTime
+  const crowdMix = ctx.createGain()
+  crowdMix.gain.setValueAtTime(0.001, t)
+  crowdMix.gain.linearRampToValueAtTime(0.16, t + 2)
+  crowdMix.connect(masterGain)
+
+  const bufferSize = ctx.sampleRate * 5
+  const buffer = ctx.createBuffer(2, bufferSize, ctx.sampleRate)
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buffer.getChannelData(ch)
+    for (let i = 0; i < bufferSize; i++) {
+      const wave = 0.5 + Math.sin(i / 400) * 0.25 + Math.sin(i / 1200) * 0.15
+      data[i] = (Math.random() * 2 - 1) * wave
+    }
+  }
+
+  const noise = ctx.createBufferSource()
+  noise.buffer = buffer
+  noise.loop = true
+
+  const filter = ctx.createBiquadFilter()
+  filter.type = 'bandpass'
+  filter.frequency.value = 650
+  filter.Q.value = 0.3
+
+  const voice = ctx.createOscillator()
+  voice.type = 'sawtooth'
+  voice.frequency.value = 160
+  const voiceF = ctx.createBiquadFilter()
+  voiceF.type = 'bandpass'
+  voiceF.frequency.value = 750
+  voiceF.Q.value = 0.6
+  const voiceG = ctx.createGain()
+  voiceG.gain.value = 0.06
+
+  noise.connect(filter)
+  filter.connect(crowdMix)
+  voice.connect(voiceF)
+  voiceF.connect(voiceG)
+  voiceG.connect(crowdMix)
+  noise.start(t)
+  voice.start(t)
+
+  const cheerInterval = setInterval(() => {
+    if (!manager.synthNodes.has('celebration-crowd')) {
+      clearInterval(cheerInterval)
+      return
+    }
+    playApplauseBurst(ctx, crowdMix, 0.4 + Math.random() * 0.3, (Math.random() - 0.5) * 0.6)
+  }, 2800)
+
+  registerLoop(manager, 'celebration-crowd', (fadeMs) => {
+    clearInterval(cheerInterval)
+    const now = ctx.currentTime
+    crowdMix.gain.cancelScheduledValues(now)
+    crowdMix.gain.setValueAtTime(crowdMix.gain.value, now)
+    crowdMix.gain.linearRampToValueAtTime(0.001, now + fadeMs / 1000)
+    setTimeout(() => {
+      noise.stop()
+      voice.stop()
+      manager.synthNodes.delete('celebration-crowd')
+    }, fadeMs)
+  })
+
+  return crowdMix
+}
+
+function createBulletEngine(ctx, destination, config) {
+  const { baseFreq, thumpRate, volume, pan = 0, detune = 0 } = config
+  const t = ctx.currentTime
+
+  const panner = ctx.createStereoPanner()
+  panner.pan.value = pan
+  panner.connect(destination)
+
+  const engineGain = ctx.createGain()
+  engineGain.gain.value = volume
+  engineGain.connect(panner)
+
+  const rumble = ctx.createOscillator()
+  rumble.type = 'sawtooth'
+  rumble.frequency.value = baseFreq
+  rumble.detune.value = detune * 100
+
+  const rumbleFilter = ctx.createBiquadFilter()
+  rumbleFilter.type = 'lowpass'
+  rumbleFilter.frequency.value = 220
+  rumbleFilter.Q.value = 2.2
+
+  const rumbleG = ctx.createGain()
+  rumbleG.gain.value = 0.42
+
+  const sub = ctx.createOscillator()
+  sub.type = 'sine'
+  sub.frequency.value = baseFreq * 0.5
+  const subG = ctx.createGain()
+  subG.gain.value = 0.28
+
+  const bufferSize = ctx.sampleRate * 2
+  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate)
+  const data = buffer.getChannelData(0)
+  for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1
+
+  const exhaust = ctx.createBufferSource()
+  exhaust.buffer = buffer
+  exhaust.loop = true
+
+  const exhaustFilter = ctx.createBiquadFilter()
+  exhaustFilter.type = 'bandpass'
+  exhaustFilter.frequency.value = 115 + detune
+  exhaustFilter.Q.value = 1.8
+
+  const exhaustG = ctx.createGain()
+  exhaustG.gain.value = 0.22
+
+  const thump = ctx.createOscillator()
+  thump.type = 'sine'
+  thump.frequency.value = thumpRate
+  const thumpDepth = ctx.createGain()
+  thumpDepth.gain.value = 0.14
+  thump.connect(thumpDepth)
+  thumpDepth.connect(exhaustG.gain)
+
+  rumble.connect(rumbleFilter)
+  rumbleFilter.connect(rumbleG)
+  rumbleG.connect(engineGain)
+  sub.connect(subG)
+  subG.connect(engineGain)
+  exhaust.connect(exhaustFilter)
+  exhaustFilter.connect(exhaustG)
+  exhaustG.connect(engineGain)
+
+  rumble.start(t)
+  sub.start(t)
+  exhaust.start(t)
+  thump.start(t)
+
+  return { rumble, sub, exhaust, thump, engineGain, baseFreq, pan, type: 'classic' }
+}
+
+function createSportEngine(ctx, destination, config) {
+  const engine = createEngineIdle(ctx, destination, { ...config, type: 'sport' })
+  const panner = ctx.createStereoPanner()
+  panner.pan.value = config.pan ?? 0
+  return engine
+}
+
+function playBulletRev(ctx, engine, masterGain, intensity = 0.7, panOffset = 0) {
+  const t = ctx.currentTime
+  const vol = 0.22 * intensity
+  const gain = ctx.createGain()
+  gain.gain.value = vol
+  const panner = ctx.createStereoPanner()
+  panner.pan.value = (engine.pan ?? 0) + panOffset
+  gain.connect(panner)
+  panner.connect(masterGain)
+
+  const duration = 0.55 + intensity * 0.35
+  const startFreq = engine.baseFreq
+  const peakFreq = startFreq * (2.4 + intensity * 0.8)
+
+  const rev = ctx.createOscillator()
+  rev.type = 'sawtooth'
+  rev.frequency.setValueAtTime(startFreq, t)
+  rev.frequency.exponentialRampToValueAtTime(peakFreq, t + duration * 0.4)
+  rev.frequency.exponentialRampToValueAtTime(startFreq * 1.05, t + duration)
+
+  const revFilter = ctx.createBiquadFilter()
+  revFilter.type = 'lowpass'
+  revFilter.frequency.setValueAtTime(350, t)
+  revFilter.frequency.exponentialRampToValueAtTime(1400, t + duration * 0.35)
+  revFilter.frequency.exponentialRampToValueAtTime(280, t + duration)
+
+  const revG = ctx.createGain()
+  revG.gain.setValueAtTime(0.001, t)
+  revG.gain.linearRampToValueAtTime(0.55, t + 0.04)
+  revG.gain.exponentialRampToValueAtTime(0.001, t + duration)
+
+  const sub = ctx.createOscillator()
+  sub.type = 'sine'
+  sub.frequency.setValueAtTime(startFreq * 0.5, t)
+  sub.frequency.exponentialRampToValueAtTime(startFreq * 1.2, t + duration * 0.35)
+  sub.frequency.exponentialRampToValueAtTime(startFreq * 0.52, t + duration)
+  const subG = ctx.createGain()
+  subG.gain.setValueAtTime(0.001, t)
+  subG.gain.linearRampToValueAtTime(0.35 * intensity, t + 0.05)
+  subG.gain.exponentialRampToValueAtTime(0.001, t + duration)
+
+  rev.connect(revFilter)
+  revFilter.connect(revG)
+  revG.connect(gain)
+  sub.connect(subG)
+  subG.connect(gain)
+  rev.start(t)
+  rev.stop(t + duration + 0.05)
+  sub.start(t)
+  sub.stop(t + duration + 0.05)
+
+  const bufferSize = Math.floor(ctx.sampleRate * duration)
+  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate)
+  const data = buffer.getChannelData(0)
+  for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1
+  const noise = ctx.createBufferSource()
+  noise.buffer = buffer
+  const nF = ctx.createBiquadFilter()
+  nF.type = 'bandpass'
+  nF.frequency.setValueAtTime(180, t)
+  nF.frequency.exponentialRampToValueAtTime(900, t + duration * 0.45)
+  const nG = ctx.createGain()
+  nG.gain.setValueAtTime(0.001, t)
+  nG.gain.linearRampToValueAtTime(0.18 * intensity, t + 0.06)
+  nG.gain.exponentialRampToValueAtTime(0.001, t + duration)
+  noise.connect(nF)
+  nF.connect(nG)
+  nG.connect(gain)
+  noise.start(t)
+}
+
+function startRiderCommunity(ctx, masterGain, manager) {
+  if (manager.synthNodes.has('rider-community')) return null
+
+  const t = ctx.currentTime
+  const communityMix = ctx.createGain()
+  communityMix.gain.setValueAtTime(0.001, t)
+  communityMix.gain.linearRampToValueAtTime(0.38, t + 3)
+  communityMix.connect(masterGain)
+
+  const engines = [
+    createBulletEngine(ctx, communityMix, { baseFreq: 74, thumpRate: 12.8, volume: 0.6, pan: -0.35, detune: 0 }),
+    createBulletEngine(ctx, communityMix, { baseFreq: 76, thumpRate: 13, volume: 0.55, pan: -0.15, detune: -1 }),
+    createBulletEngine(ctx, communityMix, { baseFreq: 78, thumpRate: 13.2, volume: 0.5, pan: 0.1, detune: 1.5 }),
+    createBulletEngine(ctx, communityMix, { baseFreq: 75, thumpRate: 12.6, volume: 0.48, pan: 0.3, detune: -0.5 }),
+    createBulletEngine(ctx, communityMix, { baseFreq: 77, thumpRate: 13.1, volume: 0.45, pan: 0.45, detune: 2 }),
+    createEngineIdle(ctx, communityMix, { baseFreq: 148, thumpRate: 21, volume: 0.22, detune: 0, type: 'sport' }),
+    createEngineIdle(ctx, communityMix, { baseFreq: 162, thumpRate: 23, volume: 0.18, detune: 2, type: 'sport' }),
+  ]
+
+  const revTimers = []
+  engines.slice(0, 5).forEach((engine, i) => {
+    ;[1200, 2800, 4500, 6200].forEach((delay, j) => {
+      const id = setTimeout(() => {
+        if (manager.synthNodes.has('rider-community') && manager.ctx) {
+          playBulletRev(manager.ctx, engine, manager.masterGain, 0.4 + j * 0.12)
+        }
+      }, delay + i * 350 + j * 200)
+      revTimers.push(id)
+    })
+  })
+
+  const revInterval = setInterval(() => {
+    if (!manager.synthNodes.has('rider-community')) {
+      clearInterval(revInterval)
+      return
+    }
+    const bulletEngines = engines.filter((e) => e.type === 'classic')
+    const engine = bulletEngines[Math.floor(Math.random() * bulletEngines.length)]
+    playBulletRev(ctx, engine, masterGain, 0.35 + Math.random() * 0.4)
+  }, 2600)
+
+  manager.celebration = { ...(manager.celebration || {}), engines, revTimers, revInterval, communityMix }
+
+  registerLoop(manager, 'rider-community', (fadeMs) => {
+    clearInterval(revInterval)
+    revTimers.forEach(clearTimeout)
+    const now = ctx.currentTime
+    communityMix.gain.cancelScheduledValues(now)
+    communityMix.gain.setValueAtTime(communityMix.gain.value, now)
+    communityMix.gain.linearRampToValueAtTime(0.001, now + fadeMs / 1000)
+    setTimeout(() => {
+      engines.forEach((e) => {
+        e.rumble?.stop()
+        e.sub?.stop()
+        e.exhaust?.stop()
+        e.thump?.stop()
+      })
+      manager.synthNodes.delete('rider-community')
+    }, fadeMs)
+  })
+
+  return { communityMix, engines }
+}
+
+function playPeakMoment(ctx, masterGain, engines) {
+  const bullets = engines.filter((e) => e.type === 'classic')
+  bullets.forEach((engine, i) => {
+    setTimeout(() => {
+      playBulletRev(ctx, engine, masterGain, 0.85 + i * 0.02)
+    }, i * 80)
+  })
+  playApplauseBurst(ctx, masterGain, 1, 0)
+  playApplauseBurst(ctx, masterGain, 0.8, -0.3)
+  playApplauseBurst(ctx, masterGain, 0.8, 0.3)
+}
+
+function stopCelebrationTimers(manager) {
+  if (manager.celebration?.revTimers) {
+    manager.celebration.revTimers.forEach(clearTimeout)
+  }
+  if (manager.celebration?.revInterval) {
+    clearInterval(manager.celebration.revInterval)
+  }
+  manager.celebration = null
+}
 
 function createEngineIdle(ctx, destination, config) {
   const { baseFreq, thumpRate, volume, detune = 0, type = 'classic' } = config
@@ -765,118 +1119,6 @@ function createEngineIdle(ctx, destination, config) {
   return { rumble, exhaust, thump, engineGain, type, baseFreq }
 }
 
-function playEngineRev(ctx, engine, masterGain, intensity = 0.6) {
-  const t = ctx.currentTime
-  const gain = connect(ctx, masterGain, 0.25 * intensity)
-
-  const duration = 0.5 + intensity * 0.4
-  const startFreq = engine.baseFreq
-  const peakFreq = engine.type === 'classic' ? startFreq * (2.2 + intensity) : startFreq * (3.5 + intensity * 1.5)
-
-  const rev = ctx.createOscillator()
-  rev.type = engine.type === 'classic' ? 'sawtooth' : 'square'
-  rev.frequency.setValueAtTime(startFreq, t)
-  rev.frequency.exponentialRampToValueAtTime(peakFreq, t + duration * 0.45)
-  rev.frequency.exponentialRampToValueAtTime(startFreq * 1.1, t + duration)
-
-  const revFilter = ctx.createBiquadFilter()
-  revFilter.type = 'lowpass'
-  revFilter.frequency.setValueAtTime(400, t)
-  revFilter.frequency.exponentialRampToValueAtTime(1800, t + duration * 0.4)
-  revFilter.frequency.exponentialRampToValueAtTime(350, t + duration)
-
-  const revG = ctx.createGain()
-  revG.gain.setValueAtTime(0.001, t)
-  revG.gain.linearRampToValueAtTime(0.5, t + 0.05)
-  revG.gain.exponentialRampToValueAtTime(0.001, t + duration)
-
-  rev.connect(revFilter)
-  revFilter.connect(revG)
-  revG.connect(gain)
-  rev.start(t)
-  rev.stop(t + duration + 0.05)
-
-  const bufferSize = Math.floor(ctx.sampleRate * duration)
-  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate)
-  const data = buffer.getChannelData(0)
-  for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1
-  const noise = ctx.createBufferSource()
-  noise.buffer = buffer
-  const nFilter = ctx.createBiquadFilter()
-  nFilter.type = 'bandpass'
-  nFilter.frequency.setValueAtTime(200, t)
-  nFilter.frequency.exponentialRampToValueAtTime(1200, t + duration * 0.5)
-  const nG = ctx.createGain()
-  nG.gain.setValueAtTime(0.001, t)
-  nG.gain.linearRampToValueAtTime(0.2 * intensity, t + 0.08)
-  nG.gain.exponentialRampToValueAtTime(0.001, t + duration)
-  noise.connect(nFilter)
-  nFilter.connect(nG)
-  nG.connect(gain)
-  noise.start(t)
-}
-
-function synthRiderGathering(ctx, masterGain, volume, loop, manager) {
-  if (manager.synthNodes.has('rider-gathering')) return
-
-  const t = ctx.currentTime
-  const master = ctx.createGain()
-  master.gain.setValueAtTime(0.001, t)
-  master.gain.linearRampToValueAtTime(volume, t + 2.5)
-  master.connect(masterGain)
-
-  const engines = [
-    createEngineIdle(ctx, master, { baseFreq: 78, thumpRate: 13, volume: 0.55, detune: 0, type: 'classic' }),
-    createEngineIdle(ctx, master, { baseFreq: 76, thumpRate: 12.5, volume: 0.45, detune: -1.5, type: 'classic' }),
-    createEngineIdle(ctx, master, { baseFreq: 80, thumpRate: 13.2, volume: 0.4, detune: 2, type: 'classic' }),
-    createEngineIdle(ctx, master, { baseFreq: 145, thumpRate: 22, volume: 0.35, detune: 0, type: 'sport' }),
-    createEngineIdle(ctx, master, { baseFreq: 168, thumpRate: 24, volume: 0.3, detune: 3, type: 'sport' }),
-    createEngineIdle(ctx, master, { baseFreq: 155, thumpRate: 23, volume: 0.32, detune: -2, type: 'sport' }),
-  ]
-
-  const revTimers = []
-  const scheduleRevs = () => {
-    engines.forEach((engine, i) => {
-      const delay = 1800 + Math.random() * 4500 + i * 400
-      const id = setTimeout(() => {
-        if (manager.synthNodes.has('rider-gathering') && manager.ctx) {
-          playEngineRev(manager.ctx, engine, manager.masterGain, 0.45 + Math.random() * 0.45)
-        }
-      }, delay)
-      revTimers.push(id)
-    })
-  }
-
-  scheduleRevs()
-  const revInterval = setInterval(() => {
-    if (!manager.synthNodes.has('rider-gathering')) {
-      clearInterval(revInterval)
-      return
-    }
-    const engine = engines[Math.floor(Math.random() * engines.length)]
-    playEngineRev(ctx, engine, masterGain, 0.35 + Math.random() * 0.5)
-  }, 2200)
-
-  registerLoop(manager, 'rider-gathering', (fadeMs) => {
-    clearInterval(revInterval)
-    revTimers.forEach(clearTimeout)
-
-    const now = ctx.currentTime
-    master.gain.cancelScheduledValues(now)
-    master.gain.setValueAtTime(master.gain.value, now)
-    master.gain.linearRampToValueAtTime(0.001, now + fadeMs / 1000)
-
-    setTimeout(() => {
-      engines.forEach(({ rumble, exhaust, thump }) => {
-        rumble.stop()
-        exhaust.stop()
-        thump.stop()
-      })
-      manager.synthNodes.delete('rider-gathering')
-    }, fadeMs)
-  })
-}
-
 /* ─── Public API ─── */
 
 export const audioManager = new AudioManager()
@@ -936,18 +1178,66 @@ export async function playLogoRevealAudio() {
   playLogoRevealSequenceFixed(audioManager)
 }
 
-export async function playRiderGatheringSoundscape() {
+export async function startGrandCelebration() {
   await audioManager.unlock()
-  audioManager.fadeOut('crowd', 2000)
-  audioManager.play('rider-gathering', {
-    loop: true,
-    forceSynth: true,
-    volume: audioManager.getVolume('rider-gathering'),
-  })
+  if (!audioManager.ctx || !audioManager.masterGain) return
+
+  const ctx = audioManager.ctx
+  const masterGain = audioManager.masterGain
+
+  audioManager.stop('celebration-crowd')
+  audioManager.stop('rider-community')
+  stopCelebrationTimers(audioManager)
+
+  const crowdMix = startCelebrationCrowd(ctx, masterGain, audioManager)
+  audioManager.celebration = { crowdMix }
+
+  audioManager.schedule(() => {
+    if (!crowdMix || !audioManager.ctx) return
+    const now = audioManager.ctx.currentTime
+    rampGain(crowdMix, audioManager.ctx, crowdMix.gain.value, 0.44, now, 2.5)
+    playApplauseBurst(audioManager.ctx, crowdMix, 0.75, 0)
+    playApplauseBurst(audioManager.ctx, crowdMix, 0.6, -0.45)
+    playApplauseBurst(audioManager.ctx, crowdMix, 0.6, 0.45)
+  }, CELEBRATION.CROWD_SWELL)
+
+  audioManager.schedule(() => {
+    if (!audioManager.ctx) return
+    const result = startRiderCommunity(audioManager.ctx, audioManager.masterGain, audioManager)
+    if (result) audioManager.celebration = { ...audioManager.celebration, ...result }
+  }, CELEBRATION.RIDERS_START)
+
+  audioManager.schedule(() => {
+    if (!audioManager.ctx || !crowdMix) return
+    rampGain(crowdMix, audioManager.ctx, crowdMix.gain.value, 0.6, audioManager.ctx.currentTime, 1.5)
+    const engines = audioManager.celebration?.engines
+    if (engines) playPeakMoment(audioManager.ctx, audioManager.masterGain, engines)
+  }, CELEBRATION.PEAK)
+
+  audioManager.schedule(() => {
+    audioManager.fadeOut('celebration-crowd', CELEBRATION.FADE_DURATION)
+  }, CELEBRATION.CROWD_FADE)
+
+  audioManager.schedule(() => {
+    audioManager.fadeOut('rider-community', CELEBRATION.FADE_DURATION)
+  }, CELEBRATION.RIDERS_FADE)
 }
 
+export function stopGrandCelebration() {
+  stopCelebrationTimers(audioManager)
+  audioManager.fadeOut('celebration-crowd', 800)
+  audioManager.fadeOut('rider-community', 800)
+}
+
+/** @deprecated use startGrandCelebration */
+export async function playRiderGatheringSoundscape() {
+  await startGrandCelebration()
+}
+
+/** @deprecated use stopGrandCelebration */
 export function fadeRiderGathering(durationMs = 4000) {
-  audioManager.fadeOut('rider-gathering', durationMs)
+  audioManager.fadeOut('rider-community', durationMs)
+  audioManager.fadeOut('celebration-crowd', durationMs)
 }
 
 export function stopDoorAudio() {
@@ -957,5 +1247,7 @@ export function stopDoorAudio() {
 
 export function stopAllEventAudio() {
   audioManager.clearScheduled()
-  ;['door-suspense', 'crowd', 'rider-gathering', 'bgm'].forEach((name) => audioManager.fadeOut(name, 800))
+  ;['door-suspense', 'crowd', 'celebration-crowd', 'rider-community', 'bgm'].forEach((name) =>
+    audioManager.fadeOut(name, 800),
+  )
 }
