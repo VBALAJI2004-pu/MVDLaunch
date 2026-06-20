@@ -1,15 +1,15 @@
 import { useState, useCallback } from 'react'
 import { AnimatePresence } from 'framer-motion'
 import LandingReveal from './components/LandingReveal'
-import Countdown from './components/Countdown'
-import BucIndiaReveal from './components/BucIndiaReveal'
-import FinalMVDReveal from './components/FinalMVDReveal'
+import PremiumCountdown from './components/PremiumCountdown'
+import DoorReveal from './components/DoorReveal'
+import MvdLogoReveal from './components/MvdLogoReveal'
 
 const SCREENS = {
   LANDING: 'landing',
   COUNTDOWN: 'countdown',
-  BUC_INDIA: 'buc-india',
-  FINAL: 'final',
+  DOORS: 'doors',
+  LOGO: 'logo',
 }
 
 export default function App() {
@@ -20,11 +20,11 @@ export default function App() {
   }, [])
 
   const handleCountdownComplete = useCallback(() => {
-    setScreen(SCREENS.BUC_INDIA)
+    setScreen(SCREENS.DOORS)
   }, [])
 
-  const handleBucIndiaComplete = useCallback(() => {
-    setScreen(SCREENS.FINAL)
+  const handleDoorsComplete = useCallback(() => {
+    setScreen(SCREENS.LOGO)
   }, [])
 
   return (
@@ -34,12 +34,12 @@ export default function App() {
           <LandingReveal key="landing" onReveal={handleReveal} />
         )}
         {screen === SCREENS.COUNTDOWN && (
-          <Countdown key="countdown" onComplete={handleCountdownComplete} />
+          <PremiumCountdown key="countdown" onComplete={handleCountdownComplete} />
         )}
-        {screen === SCREENS.BUC_INDIA && (
-          <BucIndiaReveal key="buc-india" onComplete={handleBucIndiaComplete} />
+        {screen === SCREENS.DOORS && (
+          <DoorReveal key="doors" onComplete={handleDoorsComplete} />
         )}
-        {screen === SCREENS.FINAL && <FinalMVDReveal key="final" />}
+        {screen === SCREENS.LOGO && <MvdLogoReveal key="logo" />}
       </AnimatePresence>
     </div>
   )

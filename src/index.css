@@ -56,3 +56,53 @@ body {
     0 0 60px rgba(212, 175, 55, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
+
+.text-chrome-gold {
+  background: linear-gradient(
+    180deg,
+    #fff8dc 0%,
+    #f0d060 18%,
+    #d4af37 45%,
+    #b8962e 72%,
+    #f0d060 88%,
+    #fff8dc 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.shine-text {
+  position: relative;
+  overflow: hidden;
+}
+
+.shine-text::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 248, 220, 0.35) 50%,
+    transparent 100%
+  );
+  animation: shine-sweep 3.5s ease-in-out infinite;
+  animation-delay: 1.5s;
+  pointer-events: none;
+}
+
+@keyframes shine-sweep {
+  0% {
+    left: -100%;
+  }
+  40% {
+    left: 150%;
+  }
+  100% {
+    left: 150%;
+  }
+}

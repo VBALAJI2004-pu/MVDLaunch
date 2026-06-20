@@ -1,12 +1,13 @@
-# MVD 2026 — BUC India Reveal Experience
+# MVD 2026 — Moto Vibe Day Reveal Experience
 
-Premium cinematic reveal page for **MVD 2026** (Moto Vibe Day 2026), built for BUC India.
+Premium cinematic reveal page for **MVD 2026**, built for BUC India.
 
 ## Tech Stack
 
 - React + Vite
 - Tailwind CSS v4
 - Framer Motion
+- HTML5 Audio + Web Audio synthesis fallbacks
 
 ## Getting Started
 
@@ -15,20 +16,29 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173) in your browser.
-
 ## Experience Flow
 
-1. **Landing** — MVD 2026 heading with REVEAL button
-2. **Countdown** — 10-second cinematic countdown
-3. **BUC INDIA Split** — Split-screen brand reveal
-4. **Final Reveal** — Official MVD 2026 logo + "Moto Vibe Day 2026" caption
+1. **Landing** — MVD 2026 + REVEAL button (cinematic boom on click)
+2. **Premium Countdown** — 10 → 1 with chrome typography, sparks, smoke, impacts
+3. **Door Reveal** — BUC | INDIA doors start **closed**, open **outward** with golden center light
+4. **Logo Reveal** — Official MVD 2026 logo from center light
+5. **Caption** — "Moto Vibe Day 2026" with shine sweep + pulse
+
+## Components
+
+- `LandingReveal.jsx`
+- `PremiumCountdown.jsx`
+- `CountdownSparks.jsx`
+- `SmokeLayer.jsx`
+- `DoorReveal.jsx`
+- `MvdLogoReveal.jsx`
+
+## Audio
+
+Drop premium `.mp3` files in `/public/assets/audio/` (see README there).  
+Built-in synthesized fallbacks play automatically if files are missing.  
+Audio unlocks on REVEAL click for mobile compatibility.
 
 ## Assets
 
 - `/public/assets/mvd-logo.png` — Official MVD 2026 logo (used as-is)
-- `/public/assets/buc-india-reference.png` — Design reference for split reveal
-
-## Sound
-
-A sound effect placeholder is included in `Countdown.jsx`. Wire up an audio file at `/public/assets/countdown-tick.mp3` when ready.
