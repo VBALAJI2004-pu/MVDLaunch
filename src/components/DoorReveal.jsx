@@ -1,30 +1,35 @@
 import { motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
-import { audioManager } from '../utils/audioManager'
+import { playDoorInaugurationAudio, stopDoorAudio } from '../utils/audioManager'
 
 const PAUSE_MS = 700
 const OPEN_DURATION = 1.4
 const HOLD_MS = 2000
 
 export default function DoorReveal({ onComplete }) {
-  const [phase, setPhase] = useState('closed') // closed | opening | open
+  const [phase, setPhase] = useState('closed')
 
   useEffect(() => {
+    playDoorInaugurationAudio({
+      pauseMs: PAUSE_MS,
+      openDurationMs: OPEN_DURATION * 1000,
+    })
+
     const pauseTimer = setTimeout(() => {
       setPhase('opening')
-      audioManager.play('whoosh')
     }, PAUSE_MS)
 
-    return () => clearTimeout(pauseTimer)
+    return () => {
+      clearTimeout(pauseTimer)
+      stopDoorAudio()
+    }
   }, [])
 
   useEffect(() => {
     if (phase !== 'opening') return
-    audioManager.play('ambience', { loop: true, fadeIn: 800, volume: 0.15 })
 
     const openTimer = setTimeout(() => {
       setPhase('open')
-      audioManager.play('bass-impact')
     }, OPEN_DURATION * 1000)
 
     return () => clearTimeout(openTimer)
@@ -32,8 +37,6 @@ export default function DoorReveal({ onComplete }) {
 
   useEffect(() => {
     if (phase !== 'open') return
-
-    audioManager.fadeOut('ambience', 600)
 
     const holdTimer = setTimeout(onComplete, HOLD_MS)
     return () => clearTimeout(holdTimer)
@@ -50,7 +53,6 @@ export default function DoorReveal({ onComplete }) {
       exit={{ opacity: 0 }}
       transition={{ duration: 0.5 }}
     >
-      {/* Golden center light — revealed as doors open */}
       <motion.div
         className="absolute inset-0 z-0 flex items-center justify-center"
         animate={{ opacity: lightIntensity }}
@@ -69,26 +71,25 @@ export default function DoorReveal({ onComplete }) {
         />
       </motion.div>
 
-      {/* Left door — starts closed at x=0, opens to x=-50vw */}
       <motion.div
-        className="absolute left-0 top-0 z-20 flex h-full w-1/2 items-center justify-end bg-black"
+        className="gpu-layer absolute left-0 top-0 z-20 flex h-full w-1/2 items-center justify-end bg-black"
         initial={{ x: 0 }}
         animate={{ x: isOpening ? '-50vw' : 0 }}
         transition={{ duration: OPEN_DURATION, ease: [0.22, 1, 0.36, 1] }}
+        style={{ willChange: 'transform' }}
       >
         <span className="font-display pr-[0.06em] text-[clamp(3.5rem,16vw,8rem)] leading-none tracking-tight text-gold">
           BUC
         </span>
-        {/* Door edge highlight */}
         <div className="absolute right-0 top-0 h-full w-px bg-gold/20" />
       </motion.div>
 
-      {/* Right door — starts closed at x=0, opens to x=+50vw */}
       <motion.div
-        className="absolute right-0 top-0 z-20 flex h-full w-1/2 items-center justify-start bg-gold"
+        className="gpu-layer absolute right-0 top-0 z-20 flex h-full w-1/2 items-center justify-start bg-gold"
         initial={{ x: 0 }}
         animate={{ x: isOpening ? '50vw' : 0 }}
         transition={{ duration: OPEN_DURATION, ease: [0.22, 1, 0.36, 1] }}
+        style={{ willChange: 'transform' }}
       >
         <div
           className="pointer-events-none absolute inset-0 opacity-[0.06]"
@@ -104,14 +105,12 @@ export default function DoorReveal({ onComplete }) {
         <div className="absolute left-0 top-0 h-full w-px bg-black/15" />
       </motion.div>
 
-      {/* Center seam — visible when closed */}
       <motion.div
         className="absolute left-1/2 top-0 z-30 h-full w-[2px] -translate-x-1/2 bg-gradient-to-b from-gold/40 via-gold/60 to-gold/40"
         animate={{ opacity: isOpening ? 0 : 1 }}
         transition={{ duration: 0.4 }}
       />
 
-      {/* Tagline on doors while closed/opening */}
       <motion.div
         className="absolute left-0 right-0 z-[25]"
         style={{ top: '58%' }}
@@ -128,7 +127,6 @@ export default function DoorReveal({ onComplete }) {
         </div>
       </motion.div>
 
-      {/* Light burst at seam when opening */}
       {isOpening && (
         <motion.div
           className="absolute left-1/2 top-1/2 z-10 h-64 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full"

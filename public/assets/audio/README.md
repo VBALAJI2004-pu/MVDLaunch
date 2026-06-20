@@ -11,8 +11,9 @@ Drop premium audio files here to replace the built-in synthesized fallbacks.
 | `whoosh.mp3` | BUC INDIA doors opening |
 | `bass-impact.mp3` | Doors fully open |
 | `orchestral-hit.mp3` | MVD logo reveal |
-| `crowd.mp3` | Festival crowd ambience (loops) |
-| `ambience.mp3` | Countdown tension + door ambience |
+| `crowd.mp3` | Stadium crowd ambience during logo reveal |
+| `rider-gathering.mp3` | Final multi-bike community soundscape (optional override) |
+| `bgm.mp3` | High-energy event BGM after REVEAL (loops, low volume) |
 
 Volume levels are controlled in `src/utils/audioManager.js` under `VOLUMES`.
 
